@@ -45,7 +45,16 @@ class DuckDbConnectionObject(BaseRdbmsConnectionObject):
         engine_kwargs = kwargs.get("engine_kwargs") or {}
         engine = kwargs.get("engine")
         if engine is None:
-            engine = create_engine(conx, **engine_kwargs)
+            try:
+                engine = create_engine(conx, **engine_kwargs)
+            except Exception as e:
+                err_str = str(e).lower()
+                if "duckdb" in err_str and ("plugin" in err_str or "module" in err_str):
+                    raise ImportError(
+                        "DuckDB support requires 'duckdb' and 'duckdb-engine'. "
+                        "Install them with: pip install Python-DataEngine[duckdb]"
+                    ) from e
+                raise
 
         session = kwargs.get("session")
         if session is None:
