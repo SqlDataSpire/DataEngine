@@ -7,18 +7,61 @@ import sys
 import json
 from dotenv import load_dotenv
 
+def _missing_extra(cls_name: str, extra_name: str):
+    class _MissingConnector:
+        def __init__(self, *args, **kwargs):
+            raise ImportError(
+                f"'{cls_name}' requires the '{extra_name}' optional dependency. "
+                f"Install it with: pip install Python-DataEngine[{extra_name}]"
+            )
+    _MissingConnector.__name__ = cls_name
+    return _MissingConnector
+
 # CHICKEN & EGG FIX: Only import the heavy database packages if we are NOT building the package
 if "flit" not in sys.modules and "build" not in sys.modules:
     from .base import BaseRdbmsConnectionObject
-    from .mssql import SqlConnectionObject, getPyodbcDriver
-    from .postgres import PgConnectionObject
-    from .mysql import MysqlConnectionObject
-    from .oracle import OracleConnectionObject
     from .generic import GenericConnectionObject
-    from .mongo import MongoConnectionObject, MongoResult
+
+    try:
+        from .mssql import SqlConnectionObject, getPyodbcDriver
+    except ImportError:
+        SqlConnectionObject = _missing_extra("SqlConnectionObject", "mssql")
+        def getPyodbcDriver():
+            return ""
+
+    try:
+        from .postgres import PgConnectionObject
+    except ImportError:
+        PgConnectionObject = _missing_extra("PgConnectionObject", "postgres")
+
+    try:
+        from .mysql import MysqlConnectionObject
+    except ImportError:
+        MysqlConnectionObject = _missing_extra("MysqlConnectionObject", "mysql")
+
+    try:
+        from .oracle import OracleConnectionObject
+    except ImportError:
+        OracleConnectionObject = _missing_extra("OracleConnectionObject", "oracle")
+
+    try:
+        from .mongo import MongoConnectionObject, MongoResult
+    except ImportError:
+        MongoConnectionObject = _missing_extra("MongoConnectionObject", "mongo")
+        MongoResult = None
+
+    try:
+        from .duckdb import DuckDbConnectionObject
+    except ImportError:
+        DuckDbConnectionObject = _missing_extra("DuckDbConnectionObject", "duckdb")
+
+    try:
+        from .supabase import SupabaseConnectionObject
+    except ImportError:
+        SupabaseConnectionObject = _missing_extra("SupabaseConnectionObject", "supabase")
 
 # flit reads this as the package version (pyproject declares it dynamic)
-__version__ = "2.5.0"
+__version__ = "2.6.0"
 
 alchemyConnections = {}
 alchemyObjects = {}
@@ -26,11 +69,11 @@ alchemyObjects = {}
 def checkOdbcDriver():
     if "flit" in sys.modules or "build" in sys.modules:
         return
-    if getPyodbcDriver() == '':
+    if callable(getPyodbcDriver) and getPyodbcDriver() == '':
         print("""
         DataEngine did not find a suitable ODBC driver. Please install the latest ODBC driver from MS https://go.microsoft.com/fwlink/?linkid=2266640
         """)
-    else:
+    elif callable(getPyodbcDriver):
         print(f"using: {getPyodbcDriver()}")
 
 def help():
@@ -41,8 +84,10 @@ def help():
     print("OracleConnectionObject() for Oracle")
     print("GenericConnectionObject() for custom connection strings & other databases")
     print("MongoConnectionObject() for Mongo")
+    print("DuckDbConnectionObject() for DuckDB (in-memory or file)")
+    print("SupabaseConnectionObject() for Supabase Postgres")
     print("format for a database connection document which are strings saved in 'database.env':" )
-    print('{"$name":{"type":"[mssql|postgres|mysql|mariadb|oracle|mongo|generic]","database":"","server":"","UN":"","PW":"","trusted":"[yes|no]"}}' )
+    print('{"$name":{"type":"[mssql|postgres|mysql|mariadb|oracle|mongo|duckdb|supabase|generic]","database":"","server":"","UN":"","PW":"","trusted":"[yes|no]"}}' )
     print("where $name is the contextual name for the connection, like 'main','data', or 'library'" )
     print("")
     print("DataEngine Command List:")
@@ -123,6 +168,55 @@ def connectionGenerator(connectionList: dict = None):
             alchemyObjects[dbs] = GenericConnectionObject(name=dbs, connection=conx, engine_kwargs=engine_kwargs)
             continue
 
+        if _t == "duckdb":
+            database = connectionList[dbs].get("database", ":memory:")
+            read_only = connectionList[dbs].get("read_only", False)
+            conx = (
+                connectionList[dbs].get("connection")
+                or connectionList[dbs].get("connection_string")
+                or connectionList[dbs].get("url")
+            )
+            engine_kwargs = connectionList[dbs].get("engine_kwargs") or {}
+            alchemyObjects[dbs] = DuckDbConnectionObject(
+                name=dbs,
+                database=database,
+                read_only=read_only,
+                connection=conx,
+                engine_kwargs=engine_kwargs,
+            )
+            continue
+
+        if _t == "supabase":
+            conx = (
+                connectionList[dbs].get("connection")
+                or connectionList[dbs].get("connection_string")
+                or connectionList[dbs].get("url")
+            )
+            project_ref = connectionList[dbs].get("project_ref")
+            region = connectionList[dbs].get("region")
+            server = connectionList[dbs].get("server")
+            database = connectionList[dbs].get("database", "postgres")
+            port = connectionList[dbs].get("port")
+            un = connectionList[dbs].get("UN", "")
+            raw_pw = connectionList[dbs].get("PW", "")
+            pw = _resolve_password(dbs, un, raw_pw)
+            sslmode = connectionList[dbs].get("sslmode", "require")
+            engine_kwargs = connectionList[dbs].get("engine_kwargs") or {}
+            alchemyObjects[dbs] = SupabaseConnectionObject(
+                name=dbs,
+                connection=conx,
+                project_ref=project_ref,
+                region=region,
+                server=server,
+                database=database,
+                port=port,
+                UN=un,
+                PW=pw,
+                sslmode=sslmode,
+                engine_kwargs=engine_kwargs,
+            )
+            continue
+
         server = connectionList[dbs]["server"]
         database = connectionList[dbs]["database"]
         # Optional: a document built by hand need not carry keys the auth mode
@@ -148,7 +242,7 @@ def connectionGenerator(connectionList: dict = None):
         elif _t == "mongo":
             alchemyObjects[dbs] = MongoConnectionObject(**{"name": dbs, "server": server, "database": database, "UN": un, "PW": pw})
         else:
-            raise ValueError(f"connection {dbs!r} has unknown type {_t!r} - expected 'mssql', 'postgres', 'mysql', 'mariadb', 'oracle', 'mongo' or 'generic'")
+            raise ValueError(f"connection {dbs!r} has unknown type {_t!r} - expected 'mssql', 'postgres', 'mysql', 'mariadb', 'oracle', 'mongo', 'duckdb', 'supabase' or 'generic'")
 
 def saveConnectionStrings():
     cx = str(alchemyConnections).replace("'", '"')
@@ -180,7 +274,10 @@ def connectionStringBuilder():
                 print(f"response must not be blank")
         return response
 
-    _svr_type = validate("1=MSSQL | 2=POSTGRES | 3=MONGO | 4=MYSQL | 5=MARIADB | 6=ORACLE | 7=GENERIC?\r\n", ["1", "2", "3", "4", "5", "6", "7"])
+    _svr_type = validate(
+        "1=MSSQL | 2=POSTGRES | 3=MONGO | 4=MYSQL | 5=MARIADB | 6=ORACLE | 7=GENERIC | 8=DUCKDB | 9=SUPABASE?\r\n",
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+    )
     svr_type = ""
     match _svr_type:
         case "1":
@@ -197,12 +294,71 @@ def connectionStringBuilder():
             svr_type = "oracle"
         case "7":
             svr_type = "generic"
+        case "8":
+            svr_type = "duckdb"
+        case "9":
+            svr_type = "supabase"
 
     if svr_type == "generic":
         conx_str = notBlank("Full SQLAlchemy connection string (e.g. sqlite:///test.db, snowflake://...)?\r\n")
         name = notBlank("Finally, give this connection a name?")
         global alchemyConnections
         __conx = {"type": "generic", "connection": conx_str}
+        print(__conx)
+        correct = validate("is this correct? (Y/n)\r\n", ["Y", "n"])
+        if correct == "n":
+            connectionStringBuilder()
+            return
+        alchemyConnections[name] = __conx
+        more = validate("Add another?(Y/n)", ["Y", "n"])
+        if more == "Y":
+            connectionStringBuilder()
+        saveConnectionStrings()
+        return
+
+    if svr_type == "duckdb":
+        db_path = input("Database file path (or press enter for ':memory:')?\r\n").strip()
+        if not db_path:
+            db_path = ":memory:"
+        ro_input = validate("Read-only mode? (y/N)\r\n", ["y", "Y", "n", "N", ""])
+        read_only = ro_input.lower() == "y"
+        name = notBlank("Finally, give this connection a name?")
+        __conx = {"type": "duckdb", "database": db_path, "read_only": read_only}
+        print(__conx)
+        correct = validate("is this correct? (Y/n)\r\n", ["Y", "n"])
+        if correct == "n":
+            connectionStringBuilder()
+            return
+        alchemyConnections[name] = __conx
+        more = validate("Add another?(Y/n)", ["Y", "n"])
+        if more == "Y":
+            connectionStringBuilder()
+        saveConnectionStrings()
+        return
+
+    if svr_type == "supabase":
+        mode = validate("1=Connection String/URI | 2=Structured Parameters (project_ref/region)?\r\n", ["1", "2"])
+        if mode == "1":
+            conx_str = notBlank("Supabase connection URI (e.g. postgresql://postgres.[ref]:[pw]@[host]:6543/postgres)?\r\n")
+            name = notBlank("Finally, give this connection a name?")
+            __conx = {"type": "supabase", "connection": conx_str}
+        else:
+            proj_ref = input("Supabase Project Ref (or leave blank if providing server directly):\r\n").strip()
+            region = input("Pooler Region (e.g. us-east-1, or leave blank for direct connection):\r\n").strip()
+            server = "" if proj_ref else notBlank("Server / host name?\r\n")
+            database = input("Database name (press enter for 'postgres'):\r\n").strip() or "postgres"
+            username = input("User name (press enter for default 'postgres'):\r\n").strip() or "postgres"
+            password = notBlank("Password or secret reference ('prompt', 'file:<path>', '${VAR}')?\r\n")
+            name = notBlank("Finally, give this connection a name?")
+            __conx = {
+                "type": "supabase",
+                "project_ref": proj_ref,
+                "region": region,
+                "server": server,
+                "database": database,
+                "UN": username,
+                "PW": password,
+            }
         print(__conx)
         correct = validate("is this correct? (Y/n)\r\n", ["Y", "n"])
         if correct == "n":
@@ -258,3 +414,23 @@ def initialize():
 # CRITICAL FIX: Only auto-initialize if we aren't compiling/building metadata
 if "flit" not in sys.modules and "build" not in sys.modules:
     initialize()
+
+__all__ = [
+    "BaseRdbmsConnectionObject",
+    "GenericConnectionObject",
+    "SqlConnectionObject",
+    "PgConnectionObject",
+    "MysqlConnectionObject",
+    "OracleConnectionObject",
+    "MongoConnectionObject",
+    "MongoResult",
+    "DuckDbConnectionObject",
+    "SupabaseConnectionObject",
+    "connectionGenerator",
+    "saveConnectionStrings",
+    "connectionStringBuilder",
+    "initialize",
+    "help",
+    "alchemyConnections",
+    "alchemyObjects",
+]

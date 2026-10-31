@@ -1,6 +1,6 @@
 # DataEngine
 
-A lightweight Python wrapper around SQLAlchemy, pandas, pyodbc, psycopg2-binary, pymysql, oracledb, and pymongo that provides a unified interface for connecting to SQL Server, PostgreSQL, MySQL, MariaDB, Oracle, and MongoDB.
+A lightweight Python wrapper around SQLAlchemy, pandas, pyodbc, psycopg2-binary, pymysql, oracledb, duckdb, and pymongo that provides a unified interface for connecting to SQL Server, PostgreSQL, Supabase, DuckDB, MySQL, MariaDB, Oracle, and MongoDB.
 
 All relational connections inherit from a shared `BaseRdbmsConnectionObject`, providing identical interfaces for raw connection strings, SQLAlchemy engines, scoped sessions, and pandas DataFrames.
 
@@ -12,14 +12,38 @@ Connection strings are stored in a single `database.env` file and loaded at runt
 
 Requires Python >= 3.10 and an active virtual environment.
 
+### Core (Lightweight)
+Installs DataEngine with SQLAlchemy and pandas core dependencies:
 ```bash
 pip install Python-DataEngine
 ```
 
-To force a reinstall:
+### Optional Extras (Targeted Installs)
+Avoid heavy or problematic binary driver builds by installing only the connectors you need:
 
 ```bash
-pip install --force-reinstall Python-DataEngine
+# DuckDB analytics
+pip install "Python-DataEngine[duckdb]"
+
+# Supabase / PostgreSQL
+pip install "Python-DataEngine[supabase]"
+# or
+pip install "Python-DataEngine[postgres]"
+
+# SQL Server
+pip install "Python-DataEngine[mssql]"
+
+# MySQL & MariaDB
+pip install "Python-DataEngine[mysql]"
+
+# Oracle
+pip install "Python-DataEngine[oracle]"
+
+# MongoDB
+pip install "Python-DataEngine[mongo]"
+
+# All connectors at once
+pip install "Python-DataEngine[all]"
 ```
 
 > 💡 **Cross-Platform Compatibility:** DataEngine uses `psycopg2-binary`, `pymysql`, and `oracledb` (in pure-Python Thin mode), meaning PostgreSQL, MySQL, MariaDB, and Oracle install cleanly on Ubuntu/Linux, macOS, and Windows with **zero C-compiler or client library prerequisites**.
@@ -81,14 +105,17 @@ DataEngine.connectionStringBuilder()
 
 | Field | Description |
 |---|---|
-| `type` | `"mssql"`, `"postgres"`, `"mysql"`, `"mariadb"`, `"oracle"`, or `"mongo"` |
+| `type` | `"mssql"`, `"postgres"`, `"supabase"`, `"duckdb"`, `"mysql"`, `"mariadb"`, `"oracle"`, `"mongo"`, or `"generic"` |
 | `server` | Server hostname or IP |
-| `database` | Database name (or Oracle service name) |
+| `database` | Database name, Oracle service name, or DuckDB file path (`":memory:"` by default) |
 | `UN` | Username — leave blank `""` where not needed |
 | `PW` | Password reference: `"prompt"`, `"file:<path>"`, `"${ENV_VAR}"`, or literal password |
 | `trusted` | `"yes"` for Windows Authentication (SQL Server only), `"no"` otherwise |
-| `port` | Optional: Port number (defaults: MSSQL 1433, Postgres 5432, MySQL/MariaDB 3306, Oracle 1521) |
-| `service_name` | Optional: Oracle service name (falls back to `database` if omitted) |
+| `port` | Optional: Port number (defaults: MSSQL 1433, Postgres 5432, Supabase 6543/5432, MySQL/MariaDB 3306, Oracle 1521) |
+| `project_ref` | Supabase only: Project reference ID |
+| `region` | Supabase only: Region for Supavisor connection pooler (e.g. `us-east-1`) |
+| `read_only` | DuckDB only: `true` / `false` for read-only database access |
+| `connection` | Generic, Supabase, or DuckDB: Explicit connection string or URI |
 
 ---
 
@@ -238,6 +265,85 @@ DataEngine.initialize()
 pg = DataEngine.alchemyObjects["postgres"]
 
 df = pg.getTable("SELECT * FROM public.orders WHERE status = 'open'")
+```
+
+---
+
+## Supabase — `SupabaseConnectionObject`
+
+Connects to Supabase's PostgreSQL database via either a direct dashboard URI or structured credentials (`project_ref`, `PW`, `region`). Automatically manages the `psycopg2` driver, Supavisor connection pooling (port 6543/5432), and enforces `sslmode=require`.
+
+### In `database.env`:
+```json
+{
+  "supabase_pooler": {
+    "type": "supabase",
+    "project_ref": "your-project-ref",
+    "region": "us-east-1",
+    "PW": "${SUPABASE_DB_PASSWORD}"
+  },
+  "supabase_uri": {
+    "type": "supabase",
+    "connection": "postgresql://postgres.ref:secret@aws-0-us-east-1.pooler.supabase.com:6543/postgres"
+  }
+}
+```
+
+### In Python (Programmatic):
+```python
+from DataEngine import SupabaseConnectionObject
+
+# Structured parameters with connection pooler:
+sb = SupabaseConnectionObject(
+    name="supabase",
+    project_ref="your-project-ref",
+    region="us-east-1",
+    PW="your-db-password",
+)
+
+# Read query directly to a pandas DataFrame:
+df = sb.getTable("SELECT * FROM profiles LIMIT 50")
+```
+
+---
+
+## DuckDB — `DuckDbConnectionObject`
+
+Connects to DuckDB for high-speed local analytical queries (OLAP). Supports in-memory databases (`":memory:"`) and local `.duckdb` files with zero network latency.
+
+Integrates directly with SQLAlchemy and pandas, and includes DataFrame registration for zero-copy SQL queries against in-memory pandas DataFrames.
+
+### In `database.env`:
+```json
+{
+  "analytics_mem": {
+    "type": "duckdb",
+    "database": ":memory:"
+  },
+  "analytics_file": {
+    "type": "duckdb",
+    "database": "data/analytics.duckdb",
+    "read_only": true
+  }
+}
+```
+
+### In Python (Programmatic):
+```python
+import pandas as pd
+from DataEngine import DuckDbConnectionObject
+
+duck = DuckDbConnectionObject(name="analytics", database=":memory:")
+
+# Query into pandas DataFrame:
+df = duck.getTable("SELECT 42 AS answer, 'hello' AS greeting")
+
+# Register an existing pandas DataFrame for zero-copy SQL querying:
+my_df = pd.DataFrame({"product": ["A", "B", "C"], "sales": [100, 200, 150]})
+duck.register("my_df", my_df)
+
+# Query registered DataFrame in SQL:
+summary = duck.to_df("SELECT product, sales * 1.1 AS adjusted_sales FROM my_df WHERE sales > 120")
 ```
 
 ---
@@ -478,6 +584,23 @@ DataEngine.connectionGenerator({
 ```
 
 Omitting one of the three required keys raises `KeyError`. A `type` outside `"mssql"`, `"postgres"`, `"mysql"`, `"mariadb"`, `"oracle"`, `"mongo"`, and `"generic"` raises `ValueError` naming both the offending type and the connection it came from.
+
+---
+
+## What's New in v2.6.0
+
+* **Supabase Support (`SupabaseConnectionObject` / `type="supabase"`):**
+  * Seamless integration with Supabase managed Postgres.
+  * Supports direct URI strings copied from the Supabase dashboard or structured parameters (`project_ref`, `region`, `PW`).
+  * Automatically configures Supavisor pooler hostnames and ports (`6543`/`5432`) and enforces `sslmode=require`.
+* **DuckDB Support (`DuckDbConnectionObject` / `type="duckdb"`):**
+  * In-process OLAP analytical engine supporting `:memory:` and local `.duckdb` files.
+  * Direct pandas integration with `duck.register(name, df)` for zero-copy SQL queries on in-memory DataFrames and `duck.to_df()`.
+* **Modular Packaging & Optional Dependencies (`pip install Python-DataEngine[extra]`):**
+  * Lightweight core installation: `pip install Python-DataEngine`.
+  * Optional extras for individual drivers: `[duckdb]`, `[supabase]`, `[postgres]`, `[mssql]`, `[mysql]`, `[oracle]`, `[mongo]`, `[all]`.
+  * Prevents binary installation failures (such as psycopg2 or ODBC build errors) when developers only need specific engines.
+  * Resilient runtime imports: attempting to instantiate an uninstalled connector raises a clear, helpful installation command.
 
 ---
 

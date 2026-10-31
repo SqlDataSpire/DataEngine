@@ -180,6 +180,48 @@ class TestConnectionGeneratorOptionalKeys:
         assert mock_pg.call_args.kwargs["UN"] == ""
         assert mock_pg.call_args.kwargs["PW"] == ""
 
+    def test_duckdb_document_builds_connection(self, registries, mocker):
+        mock_duck = mocker.patch("DataEngine.DuckDbConnectionObject")
+
+        DataEngine.connectionGenerator(
+            {"duck": {"type": "duckdb", "database": "test.duckdb", "read_only": True}}
+        )
+
+        assert "duck" in DataEngine.alchemyObjects
+        assert mock_duck.call_args.kwargs["database"] == "test.duckdb"
+        assert mock_duck.call_args.kwargs["read_only"] is True
+
+    def test_duckdb_minimal_document_defaults(self, registries, mocker):
+        mock_duck = mocker.patch("DataEngine.DuckDbConnectionObject")
+
+        DataEngine.connectionGenerator(
+            {"mem": {"type": "duckdb"}}
+        )
+
+        assert "mem" in DataEngine.alchemyObjects
+        assert mock_duck.call_args.kwargs["database"] == ":memory:"
+
+    def test_supabase_document_with_project_ref(self, registries, mocker):
+        mock_sb = mocker.patch("DataEngine.SupabaseConnectionObject")
+
+        DataEngine.connectionGenerator(
+            {"sb": {"type": "supabase", "project_ref": "proj123", "region": "us-east-1", "PW": "pw"}}
+        )
+
+        assert "sb" in DataEngine.alchemyObjects
+        assert mock_sb.call_args.kwargs["project_ref"] == "proj123"
+        assert mock_sb.call_args.kwargs["region"] == "us-east-1"
+
+    def test_supabase_document_with_connection_string(self, registries, mocker):
+        mock_sb = mocker.patch("DataEngine.SupabaseConnectionObject")
+
+        DataEngine.connectionGenerator(
+            {"sb_raw": {"type": "supabase", "connection": "postgresql://postgres:pw@host:6543/postgres"}}
+        )
+
+        assert "sb_raw" in DataEngine.alchemyObjects
+        assert mock_sb.call_args.kwargs["connection"] == "postgresql://postgres:pw@host:6543/postgres"
+
     @pytest.mark.parametrize("missing", ["type", "server", "database"])
     def test_missing_required_key_still_raises(self, registries, mock_sql_object, missing):
         doc = _doc()
@@ -276,3 +318,14 @@ class TestPasswordResolution:
         )
 
         assert mock_sql_object.call_args.kwargs["PW"] == "regular_password"
+
+    def test_unknown_connection_type_raises_value_error(self, registries):
+        with pytest.raises(ValueError, match="duckdb.*supabase"):
+            DataEngine.connectionGenerator(
+                {"bad": {"type": "redis", "server": "localhost", "database": "0"}}
+            )
+
+    def test_missing_extra_raises_informative_import_error(self):
+        missing_cls = DataEngine._missing_extra("FakeConnector", "myextra")
+        with pytest.raises(ImportError, match="pip install Python-DataEngine\\[myextra\\]"):
+            missing_cls()

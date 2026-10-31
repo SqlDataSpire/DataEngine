@@ -1,0 +1,11 @@
+-r requirements.txt
+cryptography
+dnspython>=2.6.1
+duckdb>=0.9.0
+duckdb-engine>=0.9.0
+oracledb>=2.0.0
+psycopg2-binary>=2.9.9,<3.0.0
+pymongo>=4.6.2,<5.0.0
+pymssql>=2.2.11,<3.0.0
+pymysql>=1.1.0
+pyodbc>=5.1.0,<6.0.0
