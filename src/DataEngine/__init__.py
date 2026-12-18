@@ -63,7 +63,7 @@ if "flit" not in sys.modules and "flit_core" not in sys.modules:
         SupabaseConnectionObject = _missing_extra("SupabaseConnectionObject", "supabase")
 
 # flit reads this as the package version (pyproject declares it dynamic)
-__version__ = "2.6.0"
+__version__ = "2.6.1"
 
 alchemyConnections = {}
 alchemyObjects = {}
