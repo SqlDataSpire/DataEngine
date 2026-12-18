@@ -21,46 +21,28 @@ dependencies = [
     "SQLAlchemy>=2.0.29,<3.0.0",
     "typing_extensions>=4.10.0",
     "tzdata>=2024.1",
+    "duckdb>=0.9.0",
+    "duckdb-engine>=0.9.0",
+    "psycopg2-binary>=2.9.9,<3.0.0",
+    "pymssql>=2.2.11,<3.0.0",
+    "pyodbc>=5.1.0,<6.0.0",
+    "pymysql>=1.1.0",
+    "cryptography",
+    "oracledb>=2.0.0",
+    "pymongo>=4.6.2,<5.0.0",
+    "dnspython>=2.6.1",
 ]
 
 [project.optional-dependencies]
-duckdb = [
-    "duckdb>=0.9.0",
-    "duckdb-engine>=0.9.0",
-]
-postgres = [
-    "psycopg2-binary>=2.9.9,<3.0.0",
-]
-supabase = [
-    "psycopg2-binary>=2.9.9,<3.0.0",
-]
-mssql = [
-    "pymssql>=2.2.11,<3.0.0",
-    "pyodbc>=5.1.0,<6.0.0",
-]
-mysql = [
-    "pymysql>=1.1.0",
-    "cryptography",
-]
-oracle = [
-    "oracledb>=2.0.0",
-]
-mongo = [
-    "pymongo>=4.6.2,<5.0.0",
-    "dnspython>=2.6.1",
-]
-all = [
-    "duckdb>=0.9.0",
-    "duckdb-engine>=0.9.0",
-    "psycopg2-binary>=2.9.9,<3.0.0",
-    "pymssql>=2.2.11,<3.0.0",
-    "pyodbc>=5.1.0,<6.0.0",
-    "pymysql>=1.1.0",
-    "cryptography",
-    "oracledb>=2.0.0",
-    "pymongo>=4.6.2,<5.0.0",
-    "dnspython>=2.6.1",
-]
+# Kept as no-op aliases for backwards compatibility with existing pins
+duckdb = []
+postgres = []
+supabase = []
+mssql = []
+mysql = []
+oracle = []
+mongo = []
+all = []
 
 [tool.flit.module]
 name = "DataEngine"

@@ -17,13 +17,15 @@ def _missing_extra(cls_name: str, extra_name: str):
     _MissingConnector.__name__ = cls_name
     return _MissingConnector
 
-# CHICKEN & EGG FIX: Only import the heavy database packages if we are NOT building the package
-if "flit" not in sys.modules and "build" not in sys.modules:
+# CHICKEN & EGG FIX: Only import the heavy database packages if we are NOT building with flit
+_mssql_available = False
+if "flit" not in sys.modules and "flit_core" not in sys.modules:
     from .base import BaseRdbmsConnectionObject
     from .generic import GenericConnectionObject
 
     try:
         from .mssql import SqlConnectionObject, getPyodbcDriver
+        _mssql_available = True
     except ImportError:
         SqlConnectionObject = _missing_extra("SqlConnectionObject", "mssql")
         def getPyodbcDriver():
@@ -67,13 +69,19 @@ alchemyConnections = {}
 alchemyObjects = {}
 
 def checkOdbcDriver():
-    if "flit" in sys.modules or "build" in sys.modules:
+    if "flit" in sys.modules or "flit_core" in sys.modules:
+        return
+    if not _mssql_available:
+        print(
+            "SQL Server support is not installed (missing 'pyodbc' / 'pymssql'). "
+            "Install it with: pip install Python-DataEngine[mssql]"
+        )
         return
     if callable(getPyodbcDriver) and getPyodbcDriver() == '':
         print("""
         DataEngine did not find a suitable ODBC driver. Please install the latest ODBC driver from MS https://go.microsoft.com/fwlink/?linkid=2266640
         """)
-    elif callable(getPyodbcDriver):
+    elif callable(getPyodbcDriver) and os.environ.get("DATAENGINE_DEBUG"):
         print(f"using: {getPyodbcDriver()}")
 
 def help():
@@ -405,14 +413,17 @@ def connectionStringBuilder():
     saveConnectionStrings()
 
 def initialize():
+    if not os.path.isfile("database.env"):
+        print(f"No database.env file found in {os.getcwd()}. Import the DataEngine package then execute connectionStringBuilder()")
+        return
     if load_dotenv("database.env") == False:
         print("the database.env file is empty. Import the DataEngine package then execute connectionStringBuilder()")
         return
     checkOdbcDriver()
     connectionGenerator()
 
-# CRITICAL FIX: Only auto-initialize if we aren't compiling/building metadata
-if "flit" not in sys.modules and "build" not in sys.modules:
+# CRITICAL FIX: Only auto-initialize if we aren't compiling/building metadata with flit
+if "flit" not in sys.modules and "flit_core" not in sys.modules:
     initialize()
 
 __all__ = [

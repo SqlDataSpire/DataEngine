@@ -12,38 +12,34 @@ Connection strings are stored in a single `database.env` file and loaded at runt
 
 Requires Python >= 3.10 and an active virtual environment.
 
-### Core (Lightweight)
-Installs DataEngine with SQLAlchemy and pandas core dependencies:
+### Default Install (All Backends Included)
+`pip install Python-DataEngine` installs DataEngine along with **all** supported database drivers out of the box:
 ```bash
 pip install Python-DataEngine
 ```
+*(Existing extra pins such as `Python-DataEngine[mssql]`, `Python-DataEngine[postgres]`, or `Python-DataEngine[all]` continue to work as no-op aliases.)*
 
-### Optional Extras (Targeted Installs)
-Avoid heavy or problematic binary driver builds by installing only the connectors you need:
+### Trimming Unused Drivers
+If you want to keep your environment lean, DataEngine gracefully skips any uninstalled backend at import time. You can safely uninstall drivers you don't use:
 
 ```bash
-# DuckDB analytics
-pip install "Python-DataEngine[duckdb]"
+# Remove DuckDB
+pip uninstall -y duckdb duckdb-engine
 
-# Supabase / PostgreSQL
-pip install "Python-DataEngine[supabase]"
-# or
-pip install "Python-DataEngine[postgres]"
+# Remove PostgreSQL / Supabase
+pip uninstall -y psycopg2-binary
 
-# SQL Server
-pip install "Python-DataEngine[mssql]"
+# Remove SQL Server
+pip uninstall -y pymssql pyodbc
 
-# MySQL & MariaDB
-pip install "Python-DataEngine[mysql]"
+# Remove MySQL / MariaDB
+pip uninstall -y pymysql cryptography
 
-# Oracle
-pip install "Python-DataEngine[oracle]"
+# Remove Oracle
+pip uninstall -y oracledb
 
-# MongoDB
-pip install "Python-DataEngine[mongo]"
-
-# All connectors at once
-pip install "Python-DataEngine[all]"
+# Remove MongoDB
+pip uninstall -y pymongo dnspython
 ```
 
 > 💡 **Cross-Platform Compatibility:** DataEngine uses `psycopg2-binary`, `pymysql`, and `oracledb` (in pure-Python Thin mode), meaning PostgreSQL, MySQL, MariaDB, and Oracle install cleanly on Ubuntu/Linux, macOS, and Windows with **zero C-compiler or client library prerequisites**.
